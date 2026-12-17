@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual Disk Analyzer — Largest Files</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Segoe UI, system-ui, sans-serif; margin: 0; background: #101418; color: #e6edf3; }
+  header { position: relative; padding: 18px 22px; background: #161c22; border-bottom: 1px solid #2b333c; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  .sub { color: #9fb0c0; font-size: 14px; }
+  #langBtn { position: absolute; top: 18px; right: 22px; padding: 6px 12px; font-size: 12px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+  .card { background: #1c242e; border: 1px solid #2b333c; border-radius: 10px; padding: 10px 14px; min-width: 160px; }
+  .card b { display: block; font-size: 18px; }
+  .card span { color: #9fb0c0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .warn { color: #ffb454 !important; }
+  .danger { color: #ff7b72 !important; }
+  main { padding: 18px 22px 40px; max-width: 1400px; margin: 0 auto; }
+  .progressWrap { background: #1c242e; border: 1px solid #2b333c; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .barOuter { height: 14px; background: #0c0f12; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+  .barInner { height: 100%; width: 0%; background: linear-gradient(90deg,#2ea043,#3fb950); transition: width .4s; }
+  #currentPath { color: #9fb0c0; font-size: 12px; margin-top: 8px; word-break: break-all; }
+  h2 { font-size: 17px; margin: 24px 0 10px; }
+  #treemap { position: relative; width: 100%; height: 420px; background: #0c0f12; border: 1px solid #2b333c; border-radius: 10px; overflow: hidden; }
+  .tmBox { position: absolute; border: 1px solid #101418; overflow: hidden; padding: 6px 8px; font-size: 12px; line-height: 1.25; cursor: default; }
+  .tmBox .nm { font-weight: 700; white-space: nowrap; }
+  .tmBox .sz { opacity: .85; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .rowBar { margin: 7px 0; font-size: 13px; }
+  .rowBar .lbl { display: flex; justify-content: space-between; gap: 10px; }
+  .rowBar .lbl .p { color: #8ea0b5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .miniBar { height: 8px; background: #0c0f12; border-radius: 6px; margin-top: 3px; overflow: hidden; }
+  .miniBar > div { height: 100%; background: #388bfd; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+  input[type=search], select { background: #0c0f12; color: #e6edf3; border: 1px solid #3a444f; border-radius: 8px; padding: 9px 11px; font-size: 14px; }
+  input[type=search] { min-width: 280px; flex: 1; }
+  button { border: 0; border-radius: 8px; padding: 10px 16px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .btnPrimary { background: #238636; color: white; }
+  .btnDanger { background: #da3633; color: white; }
+  .btnGray { background: #2b333c; color: #e6edf3; }
+  .btnSmall { background: transparent; color: #58a6ff; padding: 4px 6px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: #161c22; border: 1px solid #2b333c; border-radius: 10px; overflow: hidden; }
+  th { text-align: left; background: #1c242e; color: #9fb0c0; padding: 10px; position: sticky; top: 0; }
+  td { padding: 8px 10px; border-top: 1px solid #232b34; vertical-align: top; }
+  tr:hover td { background: #1a222b; }
+  .path { color: #8ea0b5; word-break: break-all; font-size: 12px; }
+  .size { font-weight: 700; white-space: nowrap; }
+  .extBadge { background:#2b333c; border-radius: 999px; padding: 2px 8px; font-size: 11px; white-space: nowrap; }
+  .selInfo { font-weight: 700; }
+  .hiddenRow { display: none; }
+  .empty { color: #9fb0c0; padding: 20px; text-align: center; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:#9fb0c0; margin-top:8px;}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:middle;}
+</style>
+</head>
+<body>
+<header>
+  <button class="btnGray" id="langBtn" title="Switch language">PT</button>
+  <h1 data-i18n="h1">💾 Visual Disk Analyzer</h1>
+  <div class="sub" data-i18n="tagline">Windows Disk Analyzer — see what is eating your disk</div>
+  <div class="sub" id="rootLine" data-i18n="rootScanning">Scanning your user folder…</div>
+  <div class="stats">
+    <div class="card"><span data-i18n="statTotal">Total scanned</span><b id="stTotal">—</b></div>
+    <div class="card"><span data-i18n="statFiles">Files</span><b id="stFiles">—</b></div>
+    <div class="card"><span data-i18n="statFolders">Folders</span><b id="stDirs">—</b></div>
+    <div class="card"><span data-i18n="statFree">Free on C:</span><b id="stFree" class="warn">—</b></div>
+    <div class="card"><span data-i18n="statSelected">Selected</span><b id="stSel">0 B</b></div>
+  </div>
+</header>
+<main>
+  <div class="progressWrap" id="progressWrap">
+    <b id="progressText" data-i18n="startingScan">Starting scan…</b>
+    <div class="barOuter"><div class="barInner" id="progressBar"></div></div>
+    <div id="currentPath"></div>
+  </div>
+
+  <h2 data-i18n="treemapTitle">Treemap — largest files</h2>
+  <div id="treemap"><div class="empty" data-i18n="waitingScan">Waiting for the scan to finish…</div></div>
+  <div class="legend" id="legend"></div>
+
+  <div class="grid2">
+    <div>
+      <h2 data-i18n="largestFolders">Largest folders</h2>
+      <div id="byFolder"></div>
+    </div>
+    <div>
+      <h2 data-i18n="byFileType">By file type</h2>
+      <div id="byExt"></div>
+    </div>
+  </div>
+
+  <h2 data-i18n="largestFiles">Largest files</h2>
+  <div class="controls">
+    <input type="search" id="search" data-i18n-placeholder="searchPlaceholder" placeholder="Search by name or path… (e.g. mp4, Downloads, cache)">
+    <select id="minSize">
+      <option value="0" data-i18n="anySize">Any size</option>
+      <option value="10485760">&gt; 10 MB</option>
+      <option value="104857600" selected>&gt; 100 MB</option>
+      <option value="1073741824">&gt; 1 GB</option>
+    </select>
+    <span class="selInfo" id="selInfo"></span>
+  </div>
+  <div class="controls">
+    <button class="btnGray" id="btnSelectVisible" data-i18n="selectVisible">Select visible</button>
+    <button class="btnGray" id="btnClear" data-i18n="clearSelection">Clear selection</button>
+    <button class="btnPrimary" id="btnRecycle" disabled data-i18n="moveToRecycle">🗑 Move to Recycle Bin</button>
+    <button class="btnDanger" id="btnDelete" disabled data-i18n="deletePermanent">Delete permanently</button>
+    <button class="btnGray" id="btnRescan" data-i18n="rescan">↻ Rescan</button>
+  </div>
+  <div style="overflow:auto; max-height:70vh; border-radius:10px;">
+    <table>
+      <thead><tr>
+        <th style="width:36px"></th>
+        <th data-i18n="colFile">File</th>
+        <th data-i18n="colSize">Size</th>
+        <th data-i18n="colType">Type</th>
+        <th data-i18n="colModified">Modified</th>
+        <th></th>
+      </tr></thead>
+      <tbody id="fileRows"><tr><td colspan="6" class="empty" data-i18n="waitingScanShort">Waiting for scan…</td></tr></tbody>
+    </table>
+  </div>
+  <p class="sub" style="margin-top:12px" data-i18n="footerNote">Recycle Bin = reversible, but it does not free space until you empty the Recycle Bin. “Delete permanently” frees space immediately and cannot be undone. Only files inside your user folder can be deleted from this page.</p>
+</main>
+
+<script>
+const I18N = {
+  en: {
+    title: 'Visual Disk Analyzer — Largest Files',
+    h1: '💾 Visual Disk Analyzer',
+    tagline: 'Windows Disk Analyzer — see what is eating your disk',
+    rootScanning: 'Scanning your user folder…',
+    folder: 'Folder: {path}',
+    statTotal: 'Total scanned', statFiles: 'Files', statFolders: 'Folders', statFree: 'Free on C:', statSelected: 'Selected',
+    free: '{size} free',
+    startingScan: 'Starting scan…',
+    scanning: 'Scanning… {size} • {files} files • {secs}s',
+    done: 'Done: {size} in {files} files ({secs}s)',
+    errorPrefix: 'Error: {msg}',
+    treemapTitle: 'Treemap — largest files',
+    waitingScan: 'Waiting for the scan to finish…',
+    waitingScanShort: 'Waiting for scan…',
+    noData: 'No data',
+    noLargeFiles: 'No large files found',
+    otherTypes: '*(other colors = other types)',
+    largestFolders: 'Largest folders',
+    byFileType: 'By file type',
+    largestFiles: 'Largest files',
+    searchPlaceholder: 'Search by name or path… (e.g. mp4, Downloads, cache)',
+    anySize: 'Any size',
+    selectVisible: 'Select visible',
+    clearSelection: 'Clear selection',
+    moveToRecycle: '🗑 Move to Recycle Bin',
+    deletePermanent: 'Delete permanently',
+    rescan: '↻ Rescan',
+    colFile: 'File', colSize: 'Size', colType: 'Type', colModified: 'Modified',
+    openFolder: 'Open folder',
+    noFilesOver1MB: 'No files > 1 MB',
+    selectedInfo: '{n} selected = {size}',
+    footerNote: 'Recycle Bin = reversible, but it does not free space until you empty the Recycle Bin. “Delete permanently” frees space immediately and cannot be undone. Only files inside your user folder can be deleted from this page.',
+    deleting: 'Deleting…',
+    confirmRecycle: 'Move {n} file(s) ({size}) to the Recycle Bin?\n\nRemember: space is only freed after you empty the Recycle Bin.',
+    confirmPermanent: 'Permanently delete {n} file(s) ({size})? This cannot be undone.',
+    confirmPermanent2: 'Are you absolutely sure? Permanent, no undo.',
+    deletedOk: 'OK: {n} file(s) • {size} {where}',
+    freed: 'freed',
+    inRecycle: 'moved to Recycle Bin',
+    rejected: 'Rejected: {n}',
+    deleteError: 'Error deleting: {msg}',
+    catVideo: 'Video', catDiskImage: 'Disk image', catArchive: 'Archive', catProgram: 'Program/DLL',
+    catImage: 'Image', catAudio: 'Audio', catDocument: 'Document', catData: 'Database/data', catVM: 'VM',
+    langButton: 'PT',
+    langTitle: 'Mudar para português'
+  },
+  pt: {
+    title: 'Visual Disk Analyzer — Maiores Arquivos',
+    h1: '💾 Visual Disk Analyzer',
+    tagline: 'Windows Disk Analyzer — veja o que está ocupando o seu disco',
+    rootScanning: 'Escaneando seu usuário…',
+    folder: 'Pasta: {path}',
+    statTotal: 'Total escaneado', statFiles: 'Arquivos', statFolders: 'Pastas', statFree: 'Livre no C:', statSelected: 'Selecionado',
+    free: '{size} livres',
+    startingScan: 'Iniciando scan…',
+    scanning: 'Escaneando… {size} • {files} arquivos • {secs}s',
+    done: 'Concluído: {size} em {files} arquivos ({secs}s)',
+    errorPrefix: 'Erro: {msg}',
+    treemapTitle: 'Mapa gráfico (treemap) — maiores arquivos',
+    waitingScan: 'Aguardando o scan terminar…',
+    waitingScanShort: 'Aguardando scan…',
+    noData: 'Sem dados',
+    noLargeFiles: 'Nenhum arquivo grande encontrado',
+    otherTypes: '*(outras cores = outros tipos)',
+    largestFolders: 'Maiores pastas',
+    byFileType: 'Por tipo de arquivo',
+    largestFiles: 'Maiores arquivos',
+    searchPlaceholder: 'Buscar por nome ou caminho… (ex: mp4, Downloads, cache)',
+    anySize: 'Qualquer tamanho',
+    selectVisible: 'Selecionar visíveis',
+    clearSelection: 'Limpar seleção',
+    moveToRecycle: '🗑 Mover para Lixeira',
+    deletePermanent: 'Excluir permanente',
+    rescan: '↻ Reescanear',
+    colFile: 'Arquivo', colSize: 'Tamanho', colType: 'Tipo', colModified: 'Modificado',
+    openFolder: 'Abrir pasta',
+    noFilesOver1MB: 'Nenhum arquivo > 1 MB',
+    selectedInfo: '{n} selecionado(s) = {size}',
+    footerNote: 'Lixeira = reversível, mas não libera espaço até você esvaziar a Lixeira. “Excluir permanente” libera na hora e não tem volta. Só arquivos dentro do seu usuário podem ser apagados por esta página.',
+    deleting: 'Excluindo…',
+    confirmRecycle: 'Mover {n} arquivo(s) ({size}) para a Lixeira?\n\nLembre: espaço só libera ao esvaziar a Lixeira.',
+    confirmPermanent: 'Excluir PERMANENTEMENTE {n} arquivo(s) ({size})? NÃO dá pra desfazer.',
+    confirmPermanent2: 'Tem certeza absoluta? Permanente, sem volta.',
+    deletedOk: 'OK: {n} arquivo(s) • {size} {where}',
+    freed: 'liberados',
+    inRecycle: 'na Lixeira',
+    rejected: 'Rejeitados: {n}',
+    deleteError: 'Erro ao excluir: {msg}',
+    catVideo: 'Vídeo', catDiskImage: 'Imagem de disco', catArchive: 'Compactado', catProgram: 'Programa/DLL',
+    catImage: 'Imagem', catAudio: 'Áudio', catDocument: 'Documento', catData: 'Banco/dados', catVM: 'VM',
+    langButton: 'EN',
+    langTitle: 'Switch to English'
+  }
+};
+
+let LANG = (navigator.language || 'en').toLowerCase().startsWith('pt') ? 'pt' : 'en';
+const locale = () => (LANG === 'pt' ? 'pt-BR' : 'en-US');
+function t(key, vars) {
+  let s = (I18N[LANG] && I18N[LANG][key]) || I18N.en[key] || key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.split('{' + k + '}').join(v);
+  return s;
+}
+
+const fmt = (n) => {
+  if (n == null) return '—';
+  const units = ['B','KB','MB','GB','TB'];
+  let i = 0; let v = Number(n);
+  while (v >= 1024 && i < units.length-1) { v /= 1024; i++; }
+  return v.toFixed(i===0?0:(v>=100?1:2)) + ' ' + units[i];
+};
+const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString(locale()) + ' ' + new Date(iso).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}); } catch { return iso||''; } };
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const CATS = [
+  {k:['.mp4','.mkv','.avi','.mov','.webm','.wmv'], c:'#a371f7', labelKey:'catVideo'},
+  {k:['.iso','.img','.dmg'], c:'#f85149', labelKey:'catDiskImage'},
+  {k:['.zip','.rar','.7z','.tar','.gz'], c:'#db6d28', labelKey:'catArchive'},
+  {k:['.exe','.msi','.dll','.sys'], c:'#388bfd', labelKey:'catProgram'},
+  {k:['.jpg','.jpeg','.png','.gif','.bmp','.webp','.svg'], c:'#f778ba', labelKey:'catImage'},
+  {k:['.mp3','.wav','.flac','.ogg'], c:'#3fb950', labelKey:'catAudio'},
+  {k:['.pdf','.doc','.docx','.xls','.xlsx','.ppt','.pptx','.txt','.md'], c:'#d29922', labelKey:'catDocument'},
+  {k:['.db','.sqlite','.dat','.bin'], c:'#79c0ff', labelKey:'catData'},
+  {k:['.vhd','.vhdx','.vmdk'], c:'#ff9e64', labelKey:'catVM'},
+];
+function colorFor(ext, name) {
+  ext = (ext||'').toLowerCase();
+  for (const cat of CATS) if (cat.k.includes(ext)) return cat.c;
+  let h = 0; const s = (name||ext||'?');
+  for (let i=0;i<s.length;i++) h = (h*31 + s.charCodeAt(i)) >>> 0;
+  const palette = ['#388bfd','#3fb950','#d29922','#f778ba','#79c0ff','#7ee787','#ffa657','#a5d6ff','#56d4dd','#bc8cff'];
+  return palette[h % palette.length];
+}
+
+let DATA = null;
+let LAST_SCAN = null;
+let LAST_DRIVES = null;
+let scanning = false;
+let startTs = Date.now();
+let lastPartial = 0;
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(()=>({error:'invalid response'}));
+  if (!r.ok) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+
+function updateStats(scan, drives) {
+  if (!scan) return;
+  LAST_SCAN = scan; LAST_DRIVES = drives;
+  document.getElementById('rootLine').textContent = t('folder', {path: scan.root});
+  document.getElementById('stTotal').textContent = fmt(scan.totalBytes);
+  document.getElementById('stFiles').textContent = scan.fileCount.toLocaleString(locale());
+  document.getElementById('stDirs').textContent = scan.dirCount.toLocaleString(locale());
+  const c = (drives||[]).find(d => String(d.Name).toUpperCase()==='C');
+  if (c) {
+    const free = document.getElementById('stFree');
+    free.textContent = t('free', {size: fmt(c.Free)});
+    free.className = c.Free < 30*1024*1024*1024 ? 'danger' : 'warn';
+  }
+}
+
+function leavesOf(node, out) {
+  if (!node.children || !node.children.length) { out.push(node); return out; }
+  for (const ch of node.children) leavesOf(ch, out);
+  return out;
+}
+
+// Binary-split treemap (balanced, no overlap)
+function layout(nodes, x, y, w, h, rects) {
+  if (!nodes.length || w<=0 || h<=0) return;
+  const total = nodes.reduce((a,n)=>a+n.size,0);
+  if (total<=0) return;
+  if (nodes.length===1) { rects.push({...nodes[0], x,y,w,h}); return; }
+  const half = total/2;
+  let acc = 0, idx = 0;
+  while (idx < nodes.length-1 && acc + nodes[idx].size < half) { acc += nodes[idx].size; idx++; }
+  idx++; // first group = [0, idx)
+  const g1 = nodes.slice(0, idx), g2 = nodes.slice(idx);
+  const s1 = g1.reduce((a,n)=>a+n.size,0), s2 = total - s1;
+  if (w >= h) {
+    const w1 = w * s1/total;
+    layout(g1, x, y, w1, h, rects);
+    layout(g2, x+w1, y, w-w1, h, rects);
+  } else {
+    const h1 = h * s1/total;
+    layout(g1, x, y, w, h1, rects);
+    layout(g2, x, y+h1, w, h-h1, rects);
+  }
+}
+
+function renderTreemap(node) {
+  const el = document.getElementById('treemap');
+  el.innerHTML = '';
+  if (!node) { el.innerHTML = '<div class="empty">'+esc(t('noData'))+'</div>'; return; }
+  const leaves = leavesOf(node, []).filter(n=>n.size>0).sort((a,b)=>b.size-a.size);
+  if (!leaves.length) { el.innerHTML = '<div class="empty">'+esc(t('noLargeFiles'))+'</div>'; return; }
+  const rects = [];
+  layout(leaves, 0, 0, 100, 100, rects);
+  const W = el.clientWidth || 1200, H = el.clientHeight || 420;
+  for (const r of rects) {
+    const d = document.createElement('div');
+    d.className = 'tmBox';
+    const col = colorFor(r.ext, r.name);
+    d.style.background = col;
+    d.style.color = '#0b0e11';
+    d.style.left = (r.x*W/100)+'px'; d.style.top = (r.y*H/100)+'px';
+    d.style.width = Math.max(2, r.w*W/100-1)+'px'; d.style.height = Math.max(2, r.h*H/100-1)+'px';
+    d.title = r.path + '\n' + fmt(r.size);
+    if (r.w*W/100 > 64 && r.h*H/100 > 34) {
+      d.innerHTML = '<div class="nm">'+esc(r.name)+'</div><div class="sz">'+fmt(r.size)+'</div>';
+    }
+    el.appendChild(d);
+  }
+  const catsPresent = new Map();
+  for (const l of leaves) {
+    const ext=(l.ext||'').toLowerCase();
+    const cat = CATS.find(c=>c.k.includes(ext));
+    if (cat) catsPresent.set(cat.labelKey, cat.c);
+  }
+  document.getElementById('legend').innerHTML =
+    [...catsPresent.entries()].map(([k,c])=>'<span><span class="dot" style="background:'+c+'"></span>'+esc(t(k))+'</span>').join('') +
+    '<span>'+esc(t('otherTypes'))+'</span>';
+}
+
+function renderBars(elId, items, nameKey, subKey) {
+  const el = document.getElementById(elId);
+  if (!items || !items.length) { el.innerHTML = '<div class="empty">'+esc(t('noData'))+'</div>'; return; }
+  const max = items[0].size || 1;
+  el.innerHTML = items.map(it => {
+    const pct = Math.max(0.5, it.size/max*100);
+    const main = it[nameKey], sub = subKey ? it[subKey] : '';
+    return '<div class="rowBar"><div class="lbl"><span class="p" title="'+esc(sub||main)+'">'+esc(main)+'</span><b>'+fmt(it.size)+'</b></div>' +
+      '<div class="miniBar"><div style="width:'+pct+'%"></div></div>' +
+      (sub ? '<div class="p" style="color:#8ea0b5;font-size:11px;word-break:break-all" title="'+esc(sub)+'">'+esc(sub)+'</div>' : '') +
+      '</div>';
+  }).join('');
+}
+
+function renderFiles() {
+  const tbody = document.getElementById('fileRows');
+  if (!DATA) return;
+  tbody.innerHTML = DATA.topFiles.map((f,i) =>
+    '<tr data-path="'+esc(f.path)+'" data-size="'+f.size+'">' +
+    '<td><input type="checkbox" class="fileCheck" value="'+esc(f.path)+'" data-size="'+f.size+'"></td>' +
+    '<td><b>'+esc(f.name)+'</b><div class="path">'+esc(f.path)+'</div></td>' +
+    '<td class="size">'+fmt(f.size)+'</td>' +
+    '<td><span class="extBadge">'+esc(f.ext||'')+'</span></td>' +
+    '<td style="white-space:nowrap;color:#9fb0c0">'+fmtDate(f.modified)+'</td>' +
+    '<td><button class="btnSmall openBtn" data-path="'+esc(f.path)+'">'+esc(t('openFolder'))+'</button></td>' +
+    '</tr>').join('') || '<tr><td colspan="6" class="empty">'+esc(t('noFilesOver1MB'))+'</td></tr>';
+  tbody.querySelectorAll('.fileCheck').forEach(cb => cb.addEventListener('change', updateSel));
+  tbody.querySelectorAll('.openBtn').forEach(b => b.addEventListener('click', async () => {
+    try { await getJSON('/api/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path: b.dataset.path})}); }
+    catch(e){ alert(t('errorPrefix', {msg: e.message})); }
+  }));
+  applyFilter();
+}
+
+function visibleRows() {
+  return [...document.querySelectorAll('#fileRows tr[data-path]')].filter(tr => !tr.classList.contains('hiddenRow'));
+}
+
+function applyFilter() {
+  const q = document.getElementById('search').value.toLowerCase().trim();
+  const min = Number(document.getElementById('minSize').value || 0);
+  document.querySelectorAll('#fileRows tr[data-path]').forEach(tr => {
+    const txt = tr.textContent.toLowerCase();
+    const sz = Number(tr.dataset.size || 0);
+    const show = (!q || txt.includes(q)) && sz >= min;
+    tr.classList.toggle('hiddenRow', !show);
+  });
+  updateSel();
+}
+
+function selectedChecks() { return [...document.querySelectorAll('.fileCheck:checked')]; }
+
+function updateSel() {
+  const sel = selectedChecks();
+  const bytes = sel.reduce((a,c)=>a+Number(c.dataset.size||0),0);
+  document.getElementById('stSel').textContent = fmt(bytes);
+  document.getElementById('selInfo').textContent = sel.length ? t('selectedInfo', {n: sel.length, size: fmt(bytes)}) : '';
+  document.getElementById('btnRecycle').disabled = !sel.length;
+  document.getElementById('btnDelete').disabled = !sel.length;
+}
+
+function renderBarsAll() {
+  if (!DATA) return;
+  renderBars('byFolder', (DATA.bySecond && DATA.bySecond.length ? DATA.bySecond : DATA.byTop).slice(0, 10), 'name', 'path');
+  renderBars('byExt', DATA.byExt.slice(0, 12).map(e=>({name:e.ext + '  ('+e.count.toLocaleString(locale())+')', size:e.size})), 'name', null);
+}
+
+async function loadData(partial) {
+  DATA = await getJSON('/api/data');
+  DATA.topFiles.sort((a, b) => b.size - a.size);
+  updateStats(DATA.scan, DATA.drives);
+  if (!partial && DATA.scan.finishedAt) {
+    document.getElementById('progressText').textContent = t('done', {size: fmt(DATA.scan.totalBytes), files: DATA.scan.fileCount.toLocaleString(locale()), secs: ((DATA.scan.finishedAt-DATA.scan.startedAt)/1000).toFixed(1)});
+    document.getElementById('progressBar').style.width = '100%';
+    document.getElementById('currentPath').textContent = '';
+  }
+  renderTreemap(DATA.treemap);
+  renderBarsAll();
+  renderFiles();
+}
+
+async function poll() {
+  try {
+    const st = await getJSON('/api/status');
+    updateStats(st.scan, st.drives);
+    if (st.scan) {
+      startTs = st.scan.startedAt;
+      if (st.scan.state === 'scanning') {
+        scanning = true;
+        const secs = ((Date.now()-st.scan.startedAt)/1000).toFixed(0);
+        document.getElementById('progressText').textContent = t('scanning', {size: fmt(st.scan.totalBytes), files: st.scan.fileCount.toLocaleString(locale()), secs});
+        // indeterminate-ish progress: pulse by dirs (cap 95%)
+        document.getElementById('progressBar').style.width = Math.min(95, 5 + st.scan.dirCount/20) + '%';
+        document.getElementById('currentPath').textContent = st.scan.currentPath || '';
+        // partial results every 12s (unless user is selecting files)
+        if (Date.now() - lastPartial > 12000 && !selectedChecks().length) {
+          lastPartial = Date.now();
+          try { await loadData(true); } catch (_) {}
+        }
+        setTimeout(poll, 1200);
+        return;
+      }
+    }
+    scanning = false;
+    await loadData();
+  } catch (e) {
+    document.getElementById('progressText').textContent = t('errorPrefix', {msg: e.message});
+    setTimeout(poll, 3000);
+  }
+}
+
+async function doDelete(permanent) {
+  const sel = selectedChecks();
+  if (!sel.length) return;
+  const paths = sel.map(c => c.value);
+  const bytes = sel.reduce((a,c)=>a+Number(c.dataset.size||0),0);
+  const msg = permanent
+    ? t('confirmPermanent', {n: sel.length, size: fmt(bytes)})
+    : t('confirmRecycle', {n: sel.length, size: fmt(bytes)});
+  if (!confirm(msg)) return;
+  if (permanent && !confirm(t('confirmPermanent2'))) return;
+  const btnR = document.getElementById('btnRecycle'), btnD = document.getElementById('btnDelete');
+  btnR.disabled = btnD.disabled = true;
+  btnR.textContent = t('deleting');
+  try {
+    const r = await getJSON('/api/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({paths, permanent})});
+    alert(t('deletedOk', {n: r.deleted, size: fmt(r.freedBytes), where: permanent ? t('freed') : t('inRecycle')}) + (r.rejected && r.rejected.length ? '\n' + t('rejected', {n: r.rejected.length}) : ''));
+    await loadData();
+  } catch(e) {
+    alert(t('deleteError', {msg: e.message}));
+    updateSel();
+  } finally {
+    btnR.textContent = t('moveToRecycle');
+  }
+}
+
+function applyLanguage() {
+  document.documentElement.lang = LANG === 'pt' ? 'pt-BR' : 'en';
+  document.title = t('title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  const lb = document.getElementById('langBtn');
+  lb.textContent = t('langButton');
+  lb.title = t('langTitle');
+  if (LAST_SCAN) {
+    updateStats(LAST_SCAN, LAST_DRIVES);
+    if (LAST_SCAN.state === 'scanning') {
+      const secs = ((Date.now()-LAST_SCAN.startedAt)/1000).toFixed(0);
+      document.getElementById('progressText').textContent = t('scanning', {size: fmt(LAST_SCAN.totalBytes), files: LAST_SCAN.fileCount.toLocaleString(locale()), secs});
+    } else if (LAST_SCAN.finishedAt) {
+      document.getElementById('progressText').textContent = t('done', {size: fmt(LAST_SCAN.totalBytes), files: LAST_SCAN.fileCount.toLocaleString(locale()), secs: ((LAST_SCAN.finishedAt-LAST_SCAN.startedAt)/1000).toFixed(1)});
+    }
+  } else {
+    document.getElementById('progressText').textContent = t('startingScan');
+  }
+  if (DATA) {
+    renderTreemap(DATA.treemap);
+    renderBarsAll();
+    renderFiles();
+  }
+  updateSel();
+}
+
+document.getElementById('langBtn').addEventListener('click', () => { LANG = LANG === 'en' ? 'pt' : 'en'; applyLanguage(); });
+document.getElementById('search').addEventListener('input', applyFilter);
+document.getElementById('minSize').addEventListener('change', applyFilter);
+document.getElementById('btnSelectVisible').addEventListener('click', () => {
+  visibleRows().forEach(tr => { const cb = tr.querySelector('.fileCheck'); if (cb) cb.checked = true; });
+  updateSel();
+});
+document.getElementById('btnClear').addEventListener('click', () => {
+  document.querySelectorAll('.fileCheck').forEach(cb => cb.checked = false);
+  updateSel();
+});
+document.getElementById('btnRecycle').addEventListener('click', () => doDelete(false));
+document.getElementById('btnDelete').addEventListener('click', () => doDelete(true));
+document.getElementById('btnRescan').addEventListener('click', async () => {
+  try {
+    await getJSON('/api/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({root: DATA ? DATA.scan.root : undefined})});
+    document.getElementById('progressWrap').scrollIntoView({behavior:'smooth'});
+    poll();
+  } catch(e){ alert(e.message); }
+});
+window.addEventListener('resize', () => { if (DATA) renderTreemap(DATA.treemap); });
+
+applyLanguage();
+poll();
+</script>
+</body>
+</html>
